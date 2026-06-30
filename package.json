@@ -1,0 +1,31 @@
+{
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "db:generate": "prisma generate",
+    "db:push": "sqlite3 prisma/dev.db \".read prisma/init.sql\"",
+    "db:seed": "node prisma/seed.js",
+    "db:backfill": "node prisma/backfill.js",
+    "db:reset-money": "node prisma/reset-money.js",
+    "db:reset": "sqlite3 prisma/dev.db \".read prisma/init.sql\" && node prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "@tailwindcss/postcss": "^4.3.2",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "autoprefixer": "latest",
+    "lucide-react": "latest",
+    "next": "latest",
+    "postcss": "latest",
+    "prisma": "^6.19.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "recharts": "latest",
+    "tailwindcss": "latest",
+    "typescript": "latest"
+  }
+}

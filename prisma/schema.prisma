@@ -1,0 +1,136 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Profile {
+  id           Int      @id @default(1)
+  name         String
+  role         String
+  monthlyIncome Int
+  targetIncome  Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model BankAccount {
+  id        Int      @id @default(autoincrement())
+  name      String
+  type      String
+  balance   Int
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model IncomeEntry {
+  id        Int      @id @default(autoincrement())
+  source    String
+  amount    Int
+  month     String
+  receivedAt DateTime @default(now())
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+}
+
+model ExpenseEntry {
+  id        Int      @id @default(autoincrement())
+  title     String
+  category  String
+  amount    Int
+  spentAt   DateTime @default(now())
+  paymentMode String  @default("UPI")
+  notes     String    @default("")
+  createdAt DateTime  @default(now())
+}
+
+model Loan {
+  id         Int      @id @default(autoincrement())
+  lender     String
+  emi        Int
+  monthsLeft Int
+  balance    Int
+  priority   Int
+  status     String   @default("Active")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  payments   LoanPayment[]
+}
+
+model LoanPayment {
+  id          Int      @id @default(autoincrement())
+  loanId      Int
+  monthNumber Int
+  label       String
+  amount      Int
+  dueDate     DateTime?
+  paid        Boolean  @default(false)
+  paidAt      DateTime?
+  notes       String   @default("")
+  loan        Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, monthNumber])
+}
+
+model Skill {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  score     Int
+  focus     String
+  updatedAt DateTime @updatedAt
+}
+
+model DailyPlanItem {
+  id        Int      @id @default(autoincrement())
+  time      String
+  task      String
+  category  String
+  completed Boolean  @default(false)
+  sortOrder Int
+}
+
+model LearningSession {
+  id        Int      @id @default(autoincrement())
+  date      DateTime @default(now())
+  topic     String
+  minutes   Int
+  outcome   String
+  category  String
+  createdAt DateTime @default(now())
+}
+
+model RoadmapItem {
+  id        Int      @id @default(autoincrement())
+  month     String
+  focus     String
+  target    String
+  progress  Int      @default(0)
+  sortOrder Int
+}
+
+model JobTarget {
+  id        Int      @id @default(autoincrement())
+  company   String
+  role      String
+  status    String
+  nextStep  String
+  priority  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  activities JobActivity[]
+}
+
+model JobActivity {
+  id          Int       @id @default(autoincrement())
+  jobTargetId Int
+  type        String
+  note        String
+  dueDate     DateTime?
+  completed   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  jobTarget   JobTarget @relation(fields: [jobTargetId], references: [id], onDelete: Cascade)
+}

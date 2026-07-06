@@ -2,14 +2,15 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "prisma generate --schema prisma/schema.postgres.prisma && next build",
     "start": "next start",
     "lint": "next lint",
     "db:generate": "prisma generate",
-    "db:push": "sqlite3 prisma/dev.db \".read prisma/init.sql\"",
+    "db:generate:prod": "prisma generate --schema prisma/schema.postgres.prisma",
+    "db:push": "prisma db push",
+    "db:push:prod": "prisma db push --schema prisma/schema.postgres.prisma",
     "db:seed": "node prisma/seed.js",
-    "db:backfill": "node prisma/backfill.js",
-    "db:reset-money": "node prisma/reset-money.js",
-    "db:reset": "sqlite3 prisma/dev.db \".read prisma/init.sql\" && node prisma/seed.js"
+    "db:reset": "prisma db push --force-reset && node prisma/seed.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

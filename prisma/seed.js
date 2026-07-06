@@ -1,9 +1,21 @@
+const { randomBytes, scryptSync } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
 const prisma = new PrismaClient();
 
+const DEMO_EMAIL = "demo@personalos.local";
+const DEMO_PASSWORD = "demo12345";
+
+function hashPassword(password) {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 64).toString("hex");
+
+  return `scrypt:${salt}:${hash}`;
+}
+
 function getLoanMonth(index) {
-  const date = new Date(Date.UTC(2026, 6 + index, 5));
+  const now = new Date();
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + index, 5));
 
   return {
     label: date.toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }),
@@ -12,35 +24,50 @@ function getLoanMonth(index) {
 }
 
 async function main() {
-  await prisma.profile.upsert({
-    where: { id: 1 },
-    update: {},
-    create: {
-      id: 1,
-      name: "Arun",
-      role: "Frontend / React Native Developer",
-      monthlyIncome: 31333,
-      targetIncome: 80000,
+  const existing = await prisma.user.findUnique({ where: { email: DEMO_EMAIL } });
+
+  if (existing) {
+    console.log(`Demo user already exists: ${DEMO_EMAIL}`);
+    return;
+  }
+
+  const user = await prisma.user.create({
+    data: {
+      email: DEMO_EMAIL,
+      name: "Demo User",
+      role: "Frontend Developer",
+      passwordHash: hashPassword(DEMO_PASSWORD),
+      apiToken: randomBytes(24).toString("hex"),
     },
   });
 
-  await prisma.loanPayment.deleteMany();
-  await prisma.jobActivity.deleteMany();
-  await prisma.learningSession.deleteMany();
-  await prisma.loan.deleteMany();
-  await prisma.skill.deleteMany();
-  await prisma.dailyPlanItem.deleteMany();
-  await prisma.roadmapItem.deleteMany();
-  await prisma.jobTarget.deleteMany();
+  const userId = user.id;
 
+  await prisma.profile.create({
+    data: {
+      userId,
+      name: "Demo User",
+      role: "Frontend Developer",
+      monthlyIncome: 45000,
+      targetIncome: 90000,
+    },
+  });
+
+  await prisma.bankAccount.create({
+    data: { userId, name: "Main Savings", type: "Savings", balance: 25000, isPrimary: true },
+  });
+
+  const startMonth = new Date().toISOString().slice(0, 7);
   const loanInputs = [
-    { lender: "Chola Finance", emi: 9055, monthsLeft: 21, balance: 9055 * 21, priority: 2 },
-    { lender: "Muthoot Fincorp", emi: 12979, monthsLeft: 22, balance: 12979 * 22, priority: 3 },
-    { lender: "Poonawalla Fincorp", emi: 11400, monthsLeft: 36, balance: 11400 * 36, priority: 1 },
+    { lender: "Sample Car Loan", emi: 9000, monthsLeft: 20, priority: 2 },
+    { lender: "Sample Personal Loan", emi: 11000, monthsLeft: 30, priority: 1 },
   ];
 
   for (const input of loanInputs) {
-    const loan = await prisma.loan.create({ data: input });
+    const loan = await prisma.loan.create({
+      data: { userId, ...input, balance: input.emi * input.monthsLeft, startMonth },
+    });
+
     await prisma.loanPayment.createMany({
       data: Array.from({ length: input.monthsLeft }, (_, index) => {
         const month = getLoanMonth(index);
@@ -60,56 +87,52 @@ async function main() {
 
   await prisma.skill.createMany({
     data: [
-      { name: "JavaScript", score: 70, focus: "Closures, event loop, promises" },
-      { name: "React", score: 75, focus: "Hooks, performance, state architecture" },
-      { name: "React Native", score: 75, focus: "Expo, navigation, release flow" },
-      { name: "Next.js", score: 60, focus: "App Router, server components, auth" },
-      { name: "TypeScript", score: 45, focus: "Generics, API contracts, strict mode" },
-      { name: "DSA", score: 30, focus: "Arrays, maps, sliding window" },
-      { name: "System Design", score: 35, focus: "Frontend architecture, caching" },
+      { userId, name: "JavaScript", score: 70, focus: "Closures, event loop, promises" },
+      { userId, name: "React", score: 75, focus: "Hooks, performance, state architecture" },
+      { userId, name: "TypeScript", score: 45, focus: "Generics, API contracts, strict mode" },
+      { userId, name: "DSA", score: 30, focus: "Arrays, maps, sliding window" },
+      { userId, name: "System Design", score: 35, focus: "Frontend architecture, caching" },
     ],
   });
 
   await prisma.dailyPlanItem.createMany({
     data: [
-      { time: "6:30 - 7:00 AM", task: "Workout", category: "Health", sortOrder: 1 },
-      { time: "7:00 - 7:30 AM", task: "JavaScript / React revision", category: "Skill", sortOrder: 2 },
-      { time: "8:00 - 10:00 AM", task: "Commute learning: interview videos", category: "Career", sortOrder: 3 },
-      { time: "Lunch break", task: "1 DSA problem or interview question", category: "Skill", sortOrder: 4 },
-      { time: "9:00 - 10:00 PM", task: "Focused coding / project / applications", category: "Execution", sortOrder: 5 },
+      { userId, time: "Morning", task: "Workout / health routine", category: "Health", sortOrder: 1 },
+      { userId, time: "Morning", task: "30 minutes of focused learning", category: "Skill", sortOrder: 2 },
+      { userId, time: "Afternoon", task: "One practice problem or interview question", category: "Skill", sortOrder: 3 },
+      { userId, time: "Evening", task: "Deep work: project / applications", category: "Execution", sortOrder: 4 },
+      { userId, time: "Night", task: "Review today and plan tomorrow", category: "Execution", sortOrder: 5 },
     ],
   });
 
   await prisma.learningSession.createMany({
     data: [
-      { topic: "React hooks revision", minutes: 45, outcome: "Rebuilt useEffect notes and examples", category: "React" },
-      { topic: "TypeScript props practice", minutes: 35, outcome: "Typed component props and union states", category: "TypeScript" },
-      { topic: "DSA sliding window", minutes: 30, outcome: "Solved one maximum subarray style problem", category: "DSA" },
+      { userId, topic: "React hooks revision", minutes: 45, outcome: "Rebuilt useEffect notes and examples", category: "React" },
+      { userId, topic: "TypeScript props practice", minutes: 35, outcome: "Typed component props and union states", category: "TypeScript" },
+      { userId, topic: "DSA sliding window", minutes: 30, outcome: "Solved one maximum subarray style problem", category: "DSA" },
     ],
   });
 
   await prisma.roadmapItem.createMany({
     data: [
-      { month: "Month 1", focus: "Advanced JavaScript", target: "Closures, event loop, promises, async/await", progress: 70, sortOrder: 1 },
-      { month: "Month 2", focus: "React Expert", target: "Hooks, Redux Toolkit, RTK Query, performance", progress: 60, sortOrder: 2 },
-      { month: "Month 3", focus: "TypeScript + Next.js", target: "App Router, auth, server components", progress: 35, sortOrder: 3 },
-      { month: "Month 4", focus: "React Native", target: "Expo, navigation, push notifications", progress: 50, sortOrder: 4 },
-      { month: "Month 5", focus: "DSA", target: "Arrays, hash maps, sliding window, binary search", progress: 20, sortOrder: 5 },
-      { month: "Month 6", focus: "Job Switch Sprint", target: "Resume, GitHub, 100 applications, mock interviews", progress: 10, sortOrder: 6 },
+      { userId, month: "Month 1", focus: "Foundations", target: "Pick your core skill and build daily consistency", progress: 60, sortOrder: 1 },
+      { userId, month: "Month 2", focus: "Core skill depth", target: "Go deep on the skill your target role demands", progress: 30, sortOrder: 2 },
+      { userId, month: "Month 3", focus: "Portfolio proof", target: "Ship one real project that demonstrates your skill", progress: 10, sortOrder: 3 },
+      { userId, month: "Month 4", focus: "Interview readiness", target: "Practice problems, mock interviews, storytelling", progress: 0, sortOrder: 4 },
+      { userId, month: "Month 5", focus: "Applications", target: "Apply consistently and collect referrals", progress: 0, sortOrder: 5 },
+      { userId, month: "Month 6", focus: "Close the switch", target: "Interviews, negotiation, and the new offer", progress: 0, sortOrder: 6 },
     ],
   });
 
   const jobInputs = [
-    { company: "Deloitte", role: "React / Frontend Engineer", status: "To Apply", nextStep: "Tailor resume and apply", priority: 1 },
-    { company: "LTIMindtree", role: "React Developer", status: "To Apply", nextStep: "Find referral", priority: 2 },
-    { company: "Cognizant", role: "Frontend Developer", status: "To Apply", nextStep: "Apply on careers page", priority: 3 },
-    { company: "Accenture", role: "React Developer", status: "To Apply", nextStep: "Update profile", priority: 4 },
-    { company: "Zoho", role: "Frontend Engineer", status: "Research", nextStep: "Practice machine coding", priority: 5 },
-    { company: "Freshworks", role: "Frontend Engineer", status: "Research", nextStep: "Improve portfolio case study", priority: 6 },
+    { company: "Acme Corp", role: "Frontend Engineer", status: "To Apply", nextStep: "Tailor resume and apply", priority: 1 },
+    { company: "Globex", role: "React Developer", status: "Applied", nextStep: "Follow up with recruiter", priority: 2 },
+    { company: "Initech", role: "UI Engineer", status: "Research", nextStep: "Find a referral", priority: 3 },
   ];
 
   for (const input of jobInputs) {
-    const job = await prisma.jobTarget.create({ data: input });
+    const job = await prisma.jobTarget.create({ data: { userId, ...input } });
+
     await prisma.jobActivity.create({
       data: {
         jobTargetId: job.id,
@@ -118,6 +141,8 @@ async function main() {
       },
     });
   }
+
+  console.log(`Seeded demo account -> email: ${DEMO_EMAIL} / password: ${DEMO_PASSWORD}`);
 }
 
 main()

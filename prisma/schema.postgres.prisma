@@ -1,0 +1,197 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("")
+  apiToken     String   @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile          Profile?
+  bankAccounts     BankAccount[]
+  incomeEntries    IncomeEntry[]
+  expenseEntries   ExpenseEntry[]
+  loans            Loan[]
+  skills           Skill[]
+  dailyPlanItems   DailyPlanItem[]
+  learningSessions LearningSession[]
+  roadmapItems     RoadmapItem[]
+  jobTargets       JobTarget[]
+}
+
+model Profile {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @unique
+  name          String
+  role          String
+  monthlyIncome Int
+  targetIncome  Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BankAccount {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  name      String
+  type      String
+  balance   Int
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model IncomeEntry {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  source     String
+  amount     Int
+  month      String
+  receivedAt DateTime @default(now())
+  notes      String   @default("")
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, month])
+}
+
+model ExpenseEntry {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  title       String
+  category    String
+  amount      Int
+  spentAt     DateTime @default(now())
+  paymentMode String   @default("UPI")
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, spentAt])
+}
+
+model Loan {
+  id         Int           @id @default(autoincrement())
+  userId     Int
+  lender     String
+  emi        Int
+  monthsLeft Int
+  balance    Int
+  priority   Int
+  startMonth String        @default("")
+  status     String        @default("Active")
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  payments   LoanPayment[]
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model LoanPayment {
+  id          Int       @id @default(autoincrement())
+  loanId      Int
+  monthNumber Int
+  label       String
+  amount      Int
+  dueDate     DateTime?
+  paid        Boolean   @default(false)
+  paidAt      DateTime?
+  notes       String    @default("")
+  loan        Loan      @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, monthNumber])
+}
+
+model Skill {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  name      String
+  score     Int
+  focus     String
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+}
+
+model DailyPlanItem {
+  id        Int     @id @default(autoincrement())
+  userId    Int
+  time      String
+  task      String
+  category  String
+  completed Boolean @default(false)
+  sortOrder Int
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model LearningSession {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  date      DateTime @default(now())
+  topic     String
+  minutes   Int
+  outcome   String
+  category  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+model RoadmapItem {
+  id        Int    @id @default(autoincrement())
+  userId    Int
+  month     String
+  focus     String
+  target    String
+  progress  Int    @default(0)
+  sortOrder Int
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model JobTarget {
+  id         Int           @id @default(autoincrement())
+  userId     Int
+  company    String
+  role       String
+  status     String
+  nextStep   String
+  priority   Int
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  activities JobActivity[]
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model JobActivity {
+  id          Int       @id @default(autoincrement())
+  jobTargetId Int
+  type        String
+  note        String
+  dueDate     DateTime?
+  completed   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  jobTarget   JobTarget @relation(fields: [jobTargetId], references: [id], onDelete: Cascade)
+}

@@ -1,16 +1,22 @@
 import {
   addBankAccount,
+  addDailyPlanItem,
   addExpenseEntry,
   addIncomeEntry,
   addJobActivity,
+  addJobTarget,
   addLearningSession,
   addLoan,
+  addSkill,
   toggleDailyPlan,
   toggleJobActivity,
   toggleLoanPayment,
   updateProfileIncome,
   updateJobStatus,
+  updateRoadmapProgress,
 } from "@/lib/actions";
+import { logout, rotateApiToken } from "@/lib/auth-actions";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Card } from "@/components/Card";
 import { DebtTrendChart, LoanBarChart } from "@/components/DashboardChart";
@@ -32,9 +38,11 @@ import {
   Gauge,
   Goal,
   IndianRupee,
+  KeyRound,
   Layers3,
   LineChart,
   ListChecks,
+  LogOut,
   PiggyBank,
   Plus,
   Rocket,
@@ -46,6 +54,8 @@ import {
   WalletCards,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+
+export const dynamic = "force-dynamic";
 
 const money = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -110,30 +120,36 @@ function Panel({
 }
 
 export default async function Home() {
+  const user = await requireUser();
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthStart = new Date(`${currentMonth}-01T00:00:00.000Z`);
   const [profile, loans, skills, dailyPlan, roadmap, learningSessions, jobs, bankAccounts, incomeEntries, expenseEntries] = await Promise.all([
-    prisma.profile.findUnique({ where: { id: 1 } }),
+    prisma.profile.findUnique({ where: { userId: user.id } }),
     prisma.loan.findMany({
+      where: { userId: user.id },
       include: { payments: { orderBy: { monthNumber: "asc" } } },
       orderBy: [{ priority: "asc" }, { lender: "asc" }],
     }),
-    prisma.skill.findMany({ orderBy: { score: "desc" } }),
-    prisma.dailyPlanItem.findMany({ orderBy: { sortOrder: "asc" } }),
-    prisma.roadmapItem.findMany({ orderBy: { sortOrder: "asc" } }),
-    prisma.learningSession.findMany({ orderBy: { date: "desc" }, take: 7 }),
+    prisma.skill.findMany({ where: { userId: user.id }, orderBy: { score: "desc" } }),
+    prisma.dailyPlanItem.findMany({ where: { userId: user.id }, orderBy: { sortOrder: "asc" } }),
+    prisma.roadmapItem.findMany({ where: { userId: user.id }, orderBy: { sortOrder: "asc" } }),
+    prisma.learningSession.findMany({ where: { userId: user.id }, orderBy: { date: "desc" }, take: 7 }),
     prisma.jobTarget.findMany({
+      where: { userId: user.id },
       include: { activities: { orderBy: { createdAt: "desc" }, take: 3 } },
       orderBy: [{ priority: "asc" }, { company: "asc" }],
     }),
-    prisma.bankAccount.findMany({ orderBy: [{ isPrimary: "desc" }, { updatedAt: "desc" }] }),
-    prisma.incomeEntry.findMany({ where: { month: currentMonth }, orderBy: { receivedAt: "desc" } }),
+    prisma.bankAccount.findMany({ where: { userId: user.id }, orderBy: [{ isPrimary: "desc" }, { updatedAt: "desc" }] }),
+    prisma.incomeEntry.findMany({ where: { userId: user.id, month: currentMonth }, orderBy: { receivedAt: "desc" } }),
     prisma.expenseEntry.findMany({
-      where: { spentAt: { gte: monthStart } },
+      where: { userId: user.id, spentAt: { gte: monthStart } },
       orderBy: { spentAt: "desc" },
       take: 12,
     }),
   ]);
+
+  const displayName = profile?.name || user.name;
+  const firstName = displayName.split(" ")[0] || "Your";
 
   const incomeThisMonth = incomeEntries.reduce((sum, entry) => sum + entry.amount, 0);
   const monthlyIncome = incomeThisMonth || profile?.monthlyIncome || 0;
@@ -163,11 +179,14 @@ export default async function Home() {
   const emergencyFund = totalBankBalance;
   const netWorth = totalBankBalance - totalDebt;
   const debtFreeMonths = loans.reduce((max, loan) => Math.max(max, loan.monthsLeft), 0);
-  const debtFreeDate = new Date(Date.UTC(2026, 6 + debtFreeMonths, 5)).toLocaleDateString("en-IN", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  const now = new Date();
+  const debtFreeDate = debtFreeMonths
+    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + debtFreeMonths, 5)).toLocaleDateString("en-IN", {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "Debt free";
 
   const modules = [
     { name: "Finance", icon: WalletCards, value: `${Math.round(financeScore)}%`, copy: "Loans, budget, net worth" },
@@ -198,10 +217,15 @@ export default async function Home() {
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-300 text-slate-950">
               <Layers3 size={22} aria-hidden="true" />
             </span>
-            <div>
-              <p className="text-sm font-black text-white">ArunOS</p>
-              <p className="text-xs font-medium text-slate-400">Personal second brain</p>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-black text-white">{firstName} OS</p>
+              <p className="truncate text-xs font-medium text-slate-400">{user.email}</p>
             </div>
+            <form action={logout}>
+              <button className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] text-slate-400 transition hover:bg-rose-400/20 hover:text-rose-200" title="Sign out" type="submit">
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            </form>
           </div>
 
           <nav className="mt-5 grid gap-1">
@@ -225,12 +249,18 @@ export default async function Home() {
           <section className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.06] shadow-2xl shadow-black/20 backdrop-blur-xl">
             <div className="grid gap-8 p-5 md:p-7 xl:grid-cols-[1fr_380px] xl:items-end">
               <div>
-                <div className="flex flex-wrap gap-2 text-xs font-bold">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                   <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1.5 text-cyan-200">Next.js + Prisma</span>
-                  <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-emerald-200">SQLite connected</span>
-                  <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-3 py-1.5 text-violet-200">Premium OS UI</span>
+                  <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-emerald-200">Signed in as {displayName}</span>
+                  <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-3 py-1.5 text-violet-200">Private workspace</span>
+                  <form action={logout} className="lg:hidden">
+                    <button className="flex items-center gap-1.5 rounded-full border border-rose-300/20 bg-rose-300/10 px-3 py-1.5 text-rose-200 transition hover:bg-rose-300/20" type="submit">
+                      <LogOut size={13} aria-hidden="true" />
+                      Sign out
+                    </button>
+                  </form>
                 </div>
-                <p className="mt-8 text-sm font-bold uppercase tracking-[0.25em] text-cyan-300">ArunOS</p>
+                <p className="mt-8 text-sm font-bold uppercase tracking-[0.25em] text-cyan-300">{firstName} OS</p>
                 <h1 className="mt-3 max-w-5xl text-4xl font-black tracking-normal text-white md:text-6xl">
                   Personal Finance & Career Operating System
                 </h1>
@@ -430,6 +460,12 @@ export default async function Home() {
           <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_0.9fr]">
             <Panel title="Loan Management" eyebrow="Month-by-month EMI checklist">
               <div className="grid gap-4">
+                {loans.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-white/15 bg-slate-950/30 p-4">
+                    <p className="font-black text-white">No loans tracked</p>
+                    <p className="mt-1 text-xs font-medium leading-5 text-slate-500">Debt free, or not added yet — use the Add Loan form to track EMIs month by month.</p>
+                  </div>
+                ) : null}
                 {loans.map((loan) => (
                   <div key={loan.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -437,6 +473,7 @@ export default async function Home() {
                         <p className="font-black text-white">{loan.lender}</p>
                         <p className="text-xs font-medium text-slate-500">
                           EMI {money.format(loan.emi)} · Outstanding {money.format(loan.balance)}
+                          {loan.startMonth ? ` · Starts ${loan.startMonth}` : ""}
                         </p>
                       </div>
                       <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 text-xs font-bold text-cyan-200">
@@ -473,7 +510,16 @@ export default async function Home() {
                   <input className="h-11 rounded-2xl border border-white/10 bg-slate-950/50 px-4 text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/50" name="emi" type="number" min="1" placeholder="EMI" required />
                   <input className="h-11 rounded-2xl border border-white/10 bg-slate-950/50 px-4 text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/50" name="monthsLeft" type="number" min="1" placeholder="Months" required />
                 </div>
-                <input className="h-11 rounded-2xl border border-white/10 bg-slate-950/50 px-4 text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/50" name="priority" type="number" min="1" max="9" placeholder="Priority" defaultValue={3} />
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="grid gap-1 text-xs font-bold text-slate-400">
+                    EMI starting month
+                    <input className="h-11 rounded-2xl border border-white/10 bg-slate-950/50 px-4 text-sm text-white outline-none focus:border-cyan-300/50" name="startMonth" type="month" defaultValue={currentMonth} />
+                  </label>
+                  <label className="grid gap-1 text-xs font-bold text-slate-400">
+                    Priority
+                    <input className="h-11 rounded-2xl border border-white/10 bg-slate-950/50 px-4 text-sm text-white outline-none placeholder:text-slate-600 focus:border-cyan-300/50" name="priority" type="number" min="1" max="9" placeholder="Priority" defaultValue={3} />
+                  </label>
+                </div>
                 <button className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-cyan-300 px-4 text-sm font-black text-slate-950 transition hover:bg-cyan-200" type="submit">
                   <Plus size={17} aria-hidden="true" />
                   Save loan
@@ -485,6 +531,21 @@ export default async function Home() {
           <section className="grid grid-cols-1 gap-6 xl:grid-cols-[0.8fr_1.2fr]">
             <Panel title="Daily Planner" eyebrow="Execution">
               <div className="grid gap-3">
+                <form action={addDailyPlanItem} className="grid gap-2 rounded-2xl border border-white/10 bg-slate-950/40 p-3">
+                  <div className="grid grid-cols-[110px_1fr] gap-2">
+                    <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="time" placeholder="Time" />
+                    <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="task" placeholder="New daily task" required />
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <select className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs font-bold text-white outline-none" name="category" defaultValue="Execution">
+                      <option>Health</option>
+                      <option>Skill</option>
+                      <option>Career</option>
+                      <option>Execution</option>
+                    </select>
+                    <button className="h-10 rounded-xl bg-cyan-300 px-4 text-xs font-black text-slate-950 transition hover:bg-cyan-200" type="submit">Add task</button>
+                  </div>
+                </form>
                 {dailyPlan.map((item) => (
                   <form key={item.id} action={toggleDailyPlan}>
                     <input type="hidden" name="id" value={item.id} />
@@ -558,6 +619,11 @@ export default async function Home() {
                     <div className="mt-3 h-2 rounded-full bg-white/[0.08]">
                       <div className="h-2 rounded-full bg-cyan-300" style={{ width: `${item.progress}%` }} />
                     </div>
+                    <form action={updateRoadmapProgress} className="mt-3 flex gap-2">
+                      <input type="hidden" name="id" value={item.id} />
+                      <input className="h-9 w-20 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none" name="progress" type="number" min="0" max="100" defaultValue={item.progress} />
+                      <button className="h-9 rounded-xl bg-white/[0.08] px-3 text-xs font-black text-slate-300 transition hover:bg-white/[0.15] hover:text-white" type="submit">Update %</button>
+                    </form>
                   </div>
                 ))}
               </div>
@@ -565,6 +631,22 @@ export default async function Home() {
 
             <Panel title="Skill Matrix" eyebrow="Readiness">
               <div className="grid gap-4">
+                <form action={addSkill} className="grid gap-2 rounded-2xl border border-white/10 bg-slate-950/40 p-3">
+                  <div className="grid grid-cols-[1fr_90px] gap-2">
+                    <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="name" placeholder="Skill name" required />
+                    <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="score" type="number" min="0" max="100" placeholder="0-100" required />
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="focus" placeholder="Current focus" />
+                    <button className="h-10 rounded-xl bg-cyan-300 px-4 text-xs font-black text-slate-950 transition hover:bg-cyan-200" type="submit">Save skill</button>
+                  </div>
+                </form>
+                {skills.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-white/15 bg-slate-950/30 p-4">
+                    <p className="font-black text-white">No skills tracked yet</p>
+                    <p className="mt-1 text-xs font-medium leading-5 text-slate-500">Add the skills your target role demands and score yourself honestly. Saving the same skill again updates its score.</p>
+                  </div>
+                ) : null}
                 {skills.map((skill) => (
                   <div key={skill.id}>
                     <div className="mb-1 flex justify-between gap-3 text-sm">
@@ -599,6 +681,19 @@ export default async function Home() {
 
           <Panel title="Job Application Tracker" eyebrow="Pipeline monitoring">
             <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+              <form action={addJobTarget} className="grid content-start gap-3 rounded-2xl border border-dashed border-cyan-300/30 bg-slate-950/40 p-4">
+                <p className="font-black text-white">Add job target</p>
+                <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="company" placeholder="Company" required />
+                <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="role" placeholder="Role" required />
+                <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="nextStep" placeholder="Next step" />
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <input className="h-10 rounded-xl border border-white/10 bg-slate-950/70 px-3 text-xs text-white outline-none placeholder:text-slate-600" name="priority" type="number" min="1" max="9" placeholder="Priority" defaultValue={3} />
+                  <button className="h-10 rounded-xl bg-cyan-300 px-4 text-xs font-black text-slate-950 transition hover:bg-cyan-200" type="submit">Add job</button>
+                </div>
+                {jobs.length === 0 ? (
+                  <p className="text-xs font-medium leading-5 text-slate-500">Your pipeline is empty. Add the companies you are targeting and track every application, referral, and interview here.</p>
+                ) : null}
+              </form>
               {jobs.map((job) => (
                 <div key={job.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -653,6 +748,44 @@ export default async function Home() {
                   </form>
                 </div>
               ))}
+            </div>
+          </Panel>
+
+          <Panel
+            title="Mobile API Access"
+            eyebrow="Automation"
+            action={
+              <form action={rotateApiToken}>
+                <button className="flex items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-2 text-xs font-black text-slate-300 transition hover:bg-white/[0.15] hover:text-white" type="submit">
+                  <KeyRound size={14} aria-hidden="true" />
+                  Rotate token
+                </button>
+              </form>
+            }
+          >
+            <div className="grid gap-3">
+              <div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">Your API token</p>
+                <p className="mt-2 break-all font-mono text-sm text-emerald-200">{user.apiToken}</p>
+                <p className="mt-2 text-xs font-medium leading-5 text-slate-500">
+                  Send it as <span className="font-mono text-slate-300">Authorization: Bearer &lt;token&gt;</span> from shortcuts, scripts, or a mobile app. Rotating the token invalidates the old one.
+                </p>
+              </div>
+              <div className="grid gap-2 md:grid-cols-2">
+                {[
+                  ["GET /api/mobile/overview", "Month summary: balances, income, expenses, EMI"],
+                  ["POST /api/mobile/expenses", "Log an expense: title, amount, category, paymentMode"],
+                  ["POST /api/mobile/income", "Log income: source, amount, month"],
+                  ["POST /api/mobile/bank-accounts", "Add a bank/cash balance: name, type, balance"],
+                  ["GET /api/mobile/loans", "List loans with payment schedule and progress"],
+                  ["POST /api/mobile/loans", "Add loan: lender, emi, monthsLeft, startMonth (YYYY-MM)"],
+                ].map(([endpoint, copy]) => (
+                  <div key={endpoint} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+                    <p className="font-mono text-xs font-bold text-cyan-200">{endpoint}</p>
+                    <p className="mt-1 text-xs font-medium leading-5 text-slate-500">{copy}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           </Panel>
 

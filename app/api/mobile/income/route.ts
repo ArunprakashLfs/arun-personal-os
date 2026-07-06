@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getUserFromBearerToken } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const user = await getUserFromBearerToken(request.headers.get("authorization"));
+
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized: send Authorization: Bearer <apiToken>" }, { status: 401 });
+  }
+
   const body = await request.json();
   const amount = Number.parseInt(String(body.amount ?? ""), 10);
   const month = String(body.month ?? new Date().toISOString().slice(0, 7));
@@ -13,6 +22,7 @@ export async function POST(request: NextRequest) {
 
   const income = await prisma.incomeEntry.create({
     data: {
+      userId: user.id,
       source,
       amount,
       month,
@@ -22,8 +32,8 @@ export async function POST(request: NextRequest) {
   });
 
   if (source.toLowerCase().includes("salary")) {
-    await prisma.profile.update({
-      where: { id: 1 },
+    await prisma.profile.updateMany({
+      where: { userId: user.id },
       data: { monthlyIncome: amount },
     });
   }

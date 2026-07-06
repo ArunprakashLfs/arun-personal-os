@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getUserFromBearerToken } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const user = await getUserFromBearerToken(request.headers.get("authorization"));
+
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized: send Authorization: Bearer <apiToken>" }, { status: 401 });
+  }
+
   const body = await request.json();
   const balance = Number.parseInt(String(body.balance ?? ""), 10);
   const name = String(body.name ?? "").trim();
@@ -12,6 +21,7 @@ export async function POST(request: NextRequest) {
 
   const account = await prisma.bankAccount.create({
     data: {
+      userId: user.id,
       name,
       type: String(body.type ?? "Savings"),
       balance,
